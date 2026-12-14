@@ -7,10 +7,11 @@ from typing import NamedTuple, Optional
 import jpype
 
 from source.filesystem import find_path
-from source.filesystem.Folder import app_root
+from source.filesystem.Folder import app_root, resources_root
 from source.filesystem.documents import Document, FT
 from source.interface import Settings
 from source.platform import isWindows
+from source.platform.AppInfo import read_build_info, resolve_active_interpreter
 
 
 class InterpreterUpdate(NamedTuple):
@@ -131,10 +132,13 @@ class _JavaInterpreterInterface:
         if jpype.isJVMStarted():
             return
 
-        jar = Settings.get("editor/interpreter", _type=str)
-        if not jar or not os.path.isfile(jar):
-            # A JAR set in the settings that no longer exists falls back to the bundled one.
-            jar = find_path("interpreter.jar")
+        build_info = read_build_info(resources_root())
+        jar, _ = resolve_active_interpreter(
+            bundled_jar=find_path("interpreter.jar"),
+            settings_jar=Settings.get("editor/interpreter", _type=str),
+            updated_jar=Settings.get("updater/interpreter", _type=str),
+            bundled_version=str(build_info.get("interpreter_version") or "") or None,
+        )
         if not jar or not os.path.isfile(jar):
             raise FileNotFoundError("Interpreter JAR not found.")
 

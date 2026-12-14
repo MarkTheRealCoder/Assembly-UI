@@ -20,6 +20,7 @@ from source.interface import MainWindow, Settings
 from source.interface.assets import add_fonts, translateQSS
 from source.interface.modals import warmUpWebEngine
 from source.platform import Desktop, isLinux, isWindows
+from source.platform.AppInfo import quick_app_version
 
 
 def _redirect_stderr() -> None:
@@ -45,7 +46,7 @@ if __name__ == "__main__":
     # The names decide the user data folder, so set them before the redirect.
     QApplication.setApplicationName("Assembly Stdio")
     QApplication.setApplicationDisplayName("Assembly Stdio")
-    QApplication.setApplicationVersion("1.0")
+    QApplication.setApplicationVersion(quick_app_version())
     QApplication.setOrganizationName("Assembly Stdio")
     QApplication.setOrganizationDomain("assemblystdio.dev")
 
