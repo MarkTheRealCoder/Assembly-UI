@@ -42,6 +42,11 @@ class _JavaInterpreterInterface:
     ___NATIVE_ACCESS_VERSION = 22
     ___MAX_HEAP = "-Xmx256m"
     ___SESSION = None
+    ___PARSERS = {
+        "ijvm": "xyz.atom7.parser.ijvm.IJVMParserHelper",
+        "8088": "xyz.atom7.parser.asm8088.ASM8088ParserHelper",
+    }
+    ___PARSER_CLASSES: dict = {}
 
     @staticmethod
     def ___java_home() -> Optional[str]:
@@ -121,10 +126,10 @@ class _JavaInterpreterInterface:
         return arguments
 
     @staticmethod
-    def session_class():
-        """ Starts the JVM if necessary and returns the DebugSession class. """
-        if _JavaInterpreterInterface.___SESSION is not None:
-            return _JavaInterpreterInterface.___SESSION
+    def ___start_jvm() -> None:
+        """ Starts the JVM with the interpreter JAR on the classpath, if it is not running yet. """
+        if jpype.isJVMStarted():
+            return
 
         jar = Settings.get("editor/interpreter", _type=str)
         if not jar or not os.path.isfile(jar):
@@ -133,20 +138,40 @@ class _JavaInterpreterInterface:
         if not jar or not os.path.isfile(jar):
             raise FileNotFoundError("Interpreter JAR not found.")
 
-        if not jpype.isJVMStarted():
-            jvm_path = _JavaInterpreterInterface.___find_jvm()
-            if isWindows() and faulthandler.is_enabled():
-                # The JVM raises access violations on purpose and handles them itself (null checks, stack probes,
-                # safepoints). On Windows, faulthandler reports each one as a fatal exception, so it must stay off.
-                faulthandler.disable()
-            jpype.startJVM(
-                *_JavaInterpreterInterface.___jvm_arguments(jvm_path),
-                jvmpath=jvm_path,
-                classpath=[jar],
-                convertStrings=False
-            )
+        jvm_path = _JavaInterpreterInterface.___find_jvm()
+        if isWindows() and faulthandler.is_enabled():
+            # The JVM raises access violations on purpose and handles them itself (null checks, stack probes,
+            # safepoints). On Windows, faulthandler reports each one as a fatal exception, so it must stay off.
+            faulthandler.disable()
+        jpype.startJVM(
+            *_JavaInterpreterInterface.___jvm_arguments(jvm_path),
+            jvmpath=jvm_path,
+            classpath=[jar],
+            convertStrings=False
+        )
+
+    @staticmethod
+    def session_class():
+        """ Starts the JVM if necessary and returns the DebugSession class. """
+        if _JavaInterpreterInterface.___SESSION is not None:
+            return _JavaInterpreterInterface.___SESSION
+
+        _JavaInterpreterInterface.___start_jvm()
         _JavaInterpreterInterface.___SESSION = jpype.JClass("xyz.atom7.bridge.DebugSession")
         return _JavaInterpreterInterface.___SESSION
+
+    @staticmethod
+    def parser_class(language: str):
+        """
+        Starts the JVM if necessary and returns the parser helper of a language, which checks the syntax and the
+        semantics of a program without running it.
+        """
+        if language not in _JavaInterpreterInterface.___PARSER_CLASSES:
+            _JavaInterpreterInterface.___start_jvm()
+            _JavaInterpreterInterface.___PARSER_CLASSES[language] = jpype.JClass(
+                _JavaInterpreterInterface.___PARSERS[language]
+            )
+        return _JavaInterpreterInterface.___PARSER_CLASSES[language]
 
 
 class _Interpreter:
@@ -274,6 +299,11 @@ class Interpreter(_Interpreter):
         super().__init__(session, language)
 
     @staticmethod
+    def languageOf(ext: str) -> Optional[str]:
+        """ Returns the language of the interpreter for a file extension, or None if it cannot run that file. """
+        return Interpreter.___LANGUAGES.get(FT.findByExt(ext))
+
+    @staticmethod
     def get_handle(_id: int, doc: Document) -> 'Interpreter':
         """ Returns the active handle of the document or creates a new one. """
         _int = Interpreter.___RUNNING_INTERPRETER
@@ -283,7 +313,7 @@ class Interpreter(_Interpreter):
 
     @staticmethod
     def ___new(_id: int, doc: Document) -> 'Interpreter':
-        language = Interpreter.___LANGUAGES.get(FT.findByExt(doc.getExtension()))
+        language = Interpreter.languageOf(doc.getExtension())
         if language is None:
             raise _Interpreter.RuntimeException(f"Unsupported file type: .{doc.getExtension()}")
 

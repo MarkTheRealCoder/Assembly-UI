@@ -12,7 +12,7 @@ from source.filesystem import find_path
 from source.interface import handleZoomEvent
 from source.interface.assets import translateQSS, editorFont
 from source.interface.editor.lexers import LexerFactory
-from source.interpreter import Diagnostic
+from source.interpreter import Analyzer, AnalyzerWorker, Diagnostic, Interpreter
 
 
 class EditorGraphics(QsciScintilla):
@@ -75,6 +75,7 @@ class EditorLogic(EditorGraphics):
 
     ___DWELL_MS = 400
     ___COMPLETION_DELAY_MS = 400
+    ___ANALYSIS_DELAY_MS = 600
     ___WORD = re.compile(r"[A-Za-z0-9_.\-]+")
 
     def __init__(self, mwt: QWidget, ext: str):
@@ -91,6 +92,7 @@ class EditorLogic(EditorGraphics):
         self._setupExecutionMarker()
         self._setupDiagnostics()
         self._setupCompletion()
+        self._setupAnalysis()
         self._search_matches = []
         self._current_match_index = -1
 
@@ -222,7 +224,7 @@ class EditorLogic(EditorGraphics):
         return start, end
 
     def setDiagnostics(self, diagnostics: list[Diagnostic], follow: bool = False):
-        """Underline the errors and warnings of the last run and mark their lines, replacing the previous ones"""
+        """Underline the errors and warnings of a run or of an analysis and mark their lines, replacing the old ones"""
         self.clearDiagnostics()
         for diagnostic in diagnostics:
             if diagnostic.line <= 0 or diagnostic.line > self.lines():
@@ -305,6 +307,44 @@ class EditorLogic(EditorGraphics):
         line, index = self.getCursorPosition()
         if lexer.isInComment(self.text(line)[:index]):
             self.cancelList()
+
+    def _setupAnalysis(self):
+        """Check the program with the parser of the interpreter a moment after the last edit, without running it"""
+        self._analysis_language = Interpreter.languageOf(self.ext)
+        self._analysis_worker: AnalyzerWorker = None
+        self._analysis_text: str = None
+        self._analysis_pending = False
+        self._analysis_timer = QTimer(self)
+        self._analysis_timer.setSingleShot(True)
+        self._analysis_timer.setInterval(self.___ANALYSIS_DELAY_MS)
+        self._analysis_timer.timeout.connect(self._analyze)
+        if self._analysis_language is not None:
+            self.textChanged.connect(self._analysis_timer.start)
+
+    def _analyze(self):
+        """Start the analysis of the current text, or queue it after the one still running"""
+        if self._analysis_worker is not None:
+            self._analysis_pending = True
+            return
+        if not Analyzer.prepare(self._analysis_language):
+            return
+        self._analysis_text = self.text()
+        self._analysis_worker = AnalyzerWorker(self._analysis_language, self._analysis_text)
+        self._analysis_worker.analyzed.connect(self._showAnalysis)
+        self._analysis_worker.finished.connect(self._analysisFinished)
+        self._analysis_worker.start()
+
+    def _showAnalysis(self, diagnostics: list[Diagnostic]):
+        """Show the errors and warnings found, unless the text changed while the analysis was running"""
+        if self.text() == self._analysis_text:
+            self.setDiagnostics(diagnostics)
+
+    def _analysisFinished(self):
+        """Run the analysis queued while the previous one was running"""
+        self._analysis_worker = None
+        if self._analysis_pending:
+            self._analysis_pending = False
+            self._analyze()
 
     def setText(self, text: str):
         """Replace the text, dropping the diagnostics that referred to the old one"""
