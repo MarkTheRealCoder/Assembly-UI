@@ -30,7 +30,7 @@
         <li><code>.SECT .TEXT</code> contains the instructions. Execution starts from the first instruction of this section: the <code>main:</code> label is not required.</li>
         <li><code>.SECT .DATA</code> contains data with an initial value. <code>.SECT .BSS</code> contains free space.</li>
         <li>A label is <code>name:</code>, alone on a line or before an instruction.</li>
-        <li>Comments start with <code>//</code> or with <code>;</code>.</li>
+        <li>Comments start with <code>//</code>, with <code>;</code> or with <code>!</code>.</li>
         <li>The program ends with the <code>EXIT</code> system call, with <code>HLT</code>, or after the last instruction.</li>
     </ul>
     <p>Instructions, directives and registers work in upper or lower case (<code>MOV AX, 5</code> or <code>mov ax, 5</code>). Labels and constants are case-sensitive.</p>
