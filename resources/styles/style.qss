@@ -224,7 +224,8 @@ QFrame#Toolbar QPushButton#Icon {
     min-width: 35px;
 }
 
-QFrame#Toolbar QPushButton, QWidget#Trash QPushButton#Close, QWidget#Window QPushButton#Close {
+QFrame#Toolbar QPushButton, QWidget#Trash QPushButton#Close, QWidget#Window QPushButton#Close,
+QDialog#About QPushButton#Close, QDialog#Updater QPushButton#Close {
     text-align: center;
     color: var(---generic-highlightable-text);
     background-color: transparent;
@@ -262,7 +263,8 @@ QFrame#Toolbar QLabel#Title {
     qproperty-hoverColor: var(---generic-highlight-text-color);
 }
 
-QPushButton#Close:hover, QWidget#Window QPushButton#Close:hover, QWidget#Trash QPushButton#Close:hover {
+QPushButton#Close:hover, QWidget#Window QPushButton#Close:hover, QWidget#Trash QPushButton#Close:hover,
+QDialog#About QPushButton#Close:hover, QDialog#Updater QPushButton#Close:hover {
     background-color: #F44747;
 }
 
@@ -300,7 +302,9 @@ QWidget#Trash[linuxFrame="true"] QPushButton#Close:pressed {
 
 QFrame#Toolbar #WindowControls[platform="mac"] QPushButton,
 QWidget#Window #WindowControls[platform="mac"] QPushButton#Close,
-QWidget#Trash #WindowControls[platform="mac"] QPushButton#Close {
+QWidget#Trash #WindowControls[platform="mac"] QPushButton#Close,
+QDialog#About #WindowControls[platform="mac"] QPushButton#Close,
+QDialog#Updater #WindowControls[platform="mac"] QPushButton#Close {
     min-width: 14px;
     max-width: 14px;
     min-height: 14px;
@@ -310,7 +314,9 @@ QWidget#Trash #WindowControls[platform="mac"] QPushButton#Close {
 
 QFrame#Toolbar #WindowControls[platform="mac"] QPushButton#Close,
 QWidget#Window #WindowControls[platform="mac"] QPushButton#Close,
-QWidget#Trash #WindowControls[platform="mac"] QPushButton#Close {
+QWidget#Trash #WindowControls[platform="mac"] QPushButton#Close,
+QDialog#About #WindowControls[platform="mac"] QPushButton#Close,
+QDialog#Updater #WindowControls[platform="mac"] QPushButton#Close {
     background-color: #FF5F57;
 }
 
@@ -339,7 +345,7 @@ QMenu::item:hover, QMenu::item:selected {
 }
 
 
-QWidget#Window, QWidget#Trash, QDialog#Popup {
+QWidget#Window, QWidget#Trash, QDialog#Popup, QDialog#About, QDialog#Updater {
     background-color: var(---generic-background-color);
     border: 1px solid var(---generic-highlight-background-color);
 }
@@ -362,14 +368,15 @@ QLineEdit#TextBox {
     width: 150px;
 }
 
-QPushButton#FileButton, QDialog#Popup QPushButton {
+QPushButton#FileButton, QDialog#Popup QPushButton, QPushButton#DialogButton {
     background-color: var(---generic-light-background-color);
     color: var(---generic-highlight-text-color);
     border: 1px solid var(---generic-background-color);
     border-radius: 10px;
 }
 
-QPushButton#FileButton:hover, QDialog#Popup QPushButton:hover, QDialog#Popup QPushButton:focus {
+QPushButton#FileButton:hover, QDialog#Popup QPushButton:hover, QDialog#Popup QPushButton:focus,
+QPushButton#DialogButton:hover, QPushButton#DialogButton:focus {
     background-color: var(---generic-highlight-background-color);
     border: 1px solid var(---generic-highlight-text-color);
 }
@@ -410,29 +417,26 @@ QComboBox#ExtensionBox QAbstractItemView {
 }
 
 QLabel#Dialog {
-    border: 1px solid var(---generic-highlight-text-color);
-    background-color: var(---generic-light-tab-color);
-}
-
-QLabel#Dialog > QLabel {
-    background-color: var(---generic-tab-color);
-    color: var(---generic-highlight-text-color);
+    background-color: var(---generic-background-color);
+    border: 1px solid var(---generic-light-tab-color);
 }
 
 QLabel#Dialog > QLabel#DialogError {
     background-color: transparent;
     color: #F0A19B;
-    padding: 0 8px 6px 8px;
+    padding: 0 8px;
 }
 
 QLabel#Dialog > QLineEdit {
+    border: 1px solid var(---generic-background-color);
+    border-radius: 10px;
+    padding: 0 10px;
+    margin: 0;
+    background-color: var(---generic-light-background-color);
     color: var(---generic-highlight-text-color);
-    background-color: var(---generic-highlight-background-color);
-    border: none;
-    margin: 40% 20%;
-    font-family: "JetBrains Mono";
-    font-size: larger;
-    font-weight: 200;
+    selection-background-color: var(---generic-light-tab-border-color);
+    font-size: large;
+    font-family: "Fixedsys";
 }
 
 QLabel#Tooltip {
@@ -690,95 +694,71 @@ QFrame#ContextWindow CompoundMemoryChunk > QFrame#ContextHeader > QLabel {
     font-size: 12px;
 }
 
-QDialog#AboutDialog, QDialog#UpdateDialog {
-    background-color: var(---generic-background-color);
-    border: 1px solid var(---generic-light-tab-color);
-}
-
-QPushButton#DialogCloseButton {
+QLabel#AppName, QLabel#UpdateStatus {
     background-color: transparent;
-    border: none;
-    min-width: 32px;
-    max-width: 32px;
-    min-height: 32px;
-    max-height: 32px;
-}
-
-QPushButton#DialogCloseButton:hover {
-    background-color: #F44747;
-}
-
-QLabel#AboutAppName {
     color: var(---generic-highlight-text-color);
+    font-weight: bold;
+}
+
+QLabel#AppName {
     font-size: 18px;
-    font-weight: bold;
-    background-color: transparent;
-}
-
-QLabel#AboutSubtitle {
-    color: var(---generic-text-color);
-    font-size: 12px;
-    background-color: transparent;
-}
-
-QFrame#AboutCard {
-    background-color: var(---generic-light-background-color);
-    border: 1px solid var(---generic-light-tab-color);
-    border-radius: 6px;
-}
-
-QLabel#AboutSectionTitle {
-    color: var(---generic-highlightable-text);
-    font-size: 12px;
-    font-weight: bold;
-    background-color: transparent;
-}
-
-QLabel#AboutKey {
-    color: var(---generic-extras-color);
-    font-size: 12px;
-    min-width: 125px;
-    background-color: transparent;
-}
-
-QLabel#AboutValue {
-    color: var(---generic-text-color);
-    font-size: 12px;
-    background-color: transparent;
-}
-
-QLabel#AboutValue[status="ok"] {
-    color: #3FB950;
-}
-
-QLabel#AboutValue[status="warn"] {
-    color: #F44747;
-}
-
-QLabel#AboutHashValue {
-    color: var(---generic-highlight-text-color);
-    font-family: "JetBrains Mono", "Consolas", monospace;
-    font-size: 11px;
-    background-color: transparent;
 }
 
 QLabel#UpdateStatus {
-    color: var(---generic-highlight-text-color);
     font-size: 14px;
-    font-weight: bold;
-    background-color: transparent;
 }
 
-QLabel#UpdatePhase {
+QLabel#AppSubtitle, QLabel#UpdatePhase {
+    background-color: transparent;
     color: var(---generic-text-color);
     font-size: 12px;
+}
+
+QFrame#InfoCard {
+    background-color: var(---generic-light-background-color);
+    border: 1px solid var(---generic-background-color);
+    border-radius: 10px;
+}
+
+QLabel#InfoHeader {
     background-color: transparent;
+    color: var(---generic-highlightable-text);
+    font-size: 12px;
+    font-weight: bold;
+}
+
+QFrame#InfoCard > QLabel#InfoKey {
+    background-color: transparent;
+    color: var(---generic-extras-color);
+    font-size: 12px;
+    min-width: 125px;
+}
+
+QFrame#InfoCard > QLabel#InfoValue {
+    background-color: transparent;
+    color: var(---generic-text-color);
+    font-size: 12px;
+}
+
+QFrame#InfoCard > QLabel#InfoValue[status="ok"] {
+    color: #3FB950;
+}
+
+QFrame#InfoCard > QLabel#InfoValue[status="warn"] {
+    color: #F44747;
+}
+
+QFrame#InfoCard > QLabel#InfoHash {
+    background-color: transparent;
+    color: var(---generic-highlight-text-color);
+    font-family: "JetBrains Mono", "Consolas", monospace;
+    font-size: 11px;
 }
 
 QProgressBar#UpdateProgress {
     background-color: var(---generic-light-background-color);
-    border: 1px solid var(---generic-light-tab-color);
-    border-radius: 4px;
+    border: 1px solid var(---generic-background-color);
+    border-radius: 10px;
     color: var(---generic-highlight-text-color);
     text-align: center;
     font-size: 11px;
@@ -786,7 +766,7 @@ QProgressBar#UpdateProgress {
 
 QProgressBar#UpdateProgress::chunk {
     background-color: var(---generic-light-tab-border-color);
-    border-radius: 3px;
+    border-radius: 9px;
 }
 
 QProgressBar#UpdateProgress[state="success"]::chunk {
@@ -798,52 +778,56 @@ QProgressBar#UpdateProgress[state="error"]::chunk {
 }
 
 QPlainTextEdit#UpdateLog {
-    background-color: #181818;
+    background-color: var(---generic-highlight-background-color);
     color: var(---generic-text-color);
-    border: 1px solid var(---generic-light-tab-color);
-    border-radius: 4px;
+    border: 1px solid var(---generic-background-color);
+    border-radius: 10px;
     font-family: "JetBrains Mono", "Consolas", monospace;
     font-size: 11px;
     padding: 6px;
 }
 
-QPushButton#ModalPrimaryButton {
-    background-color: var(---generic-light-tab-border-color);
-    color: var(---generic-highlight-text-color);
+QPlainTextEdit#UpdateLog QScrollBar:horizontal {
+    background-color: var(---generic-light-background-color);
+    height: 10px;
+    margin: 0;
+    border: none;
+}
+
+QPlainTextEdit#UpdateLog QScrollBar::handle:horizontal {
+    background-color: var(---generic-text-color);
+    min-width: 20px;
+}
+
+QPlainTextEdit#UpdateLog QScrollBar::handle:horizontal:hover {
+    background-color: gray;
+}
+
+QPlainTextEdit#UpdateLog QScrollBar::add-page:horizontal, QPlainTextEdit#UpdateLog QScrollBar::sub-page:horizontal {
+    background: none;
+}
+
+QPlainTextEdit#UpdateLog QScrollBar::add-line:horizontal, QPlainTextEdit#UpdateLog QScrollBar::sub-line:horizontal {
+    border: none;
+    background: none;
+    height: 0;
+    width: 0;
+}
+
+QPushButton#DialogButton {
+    padding: 0 12px;
+}
+
+QPushButton#DialogButton[variant="primary"] {
     border: 1px solid var(---generic-light-tab-border-color);
-    border-radius: 6px;
-    padding: 4px 12px;
-    font-weight: bold;
 }
 
-QPushButton#ModalPrimaryButton:hover {
-    background-color: #1A8AD4;
-}
-
-QPushButton#ModalPrimaryButton[variant="success"] {
-    background-color: #2EA043;
+QPushButton#DialogButton[variant="success"] {
     border: 1px solid #3FB950;
 }
 
-QPushButton#ModalPrimaryButton[variant="success"]:hover {
-    background-color: #3FB950;
-}
-
-QPushButton#ModalPrimaryButton:disabled, QPushButton#ModalSecondaryButton:disabled {
-    background-color: var(---generic-tab-color);
+QPushButton#DialogButton:disabled {
+    background-color: var(---generic-background-color);
     color: #7A7A7A;
-    border: 1px solid var(---generic-tab-color);
-}
-
-QPushButton#ModalSecondaryButton {
-    background-color: var(---generic-light-background-color);
-    color: var(---generic-highlight-text-color);
-    border: 1px solid var(---generic-light-tab-color);
-    border-radius: 6px;
-    padding: 4px 12px;
-}
-
-QPushButton#ModalSecondaryButton:hover {
-    background-color: var(---generic-highlight-background-color);
-    border: 1px solid var(---generic-highlight-text-color);
+    border: 1px solid var(---generic-light-background-color);
 }
