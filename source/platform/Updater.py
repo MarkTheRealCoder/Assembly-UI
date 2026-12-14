@@ -662,25 +662,47 @@ while [ "$i" -lt 60 ] && kill -0 "$OLD_PID" 2>/dev/null; do
     i=$((i + 1))
 done
 
-PARENT_DIR="$(dirname "$INSTALL_DIR")"
-if [ -w "$PARENT_DIR" ]; then
-    BACKUP_DIR="${INSTALL_DIR}.update-backup.$$"
-    mv "$INSTALL_DIR" "$BACKUP_DIR"
-    if mv "$STAGED_DIR" "$INSTALL_DIR"; then
-        chmod +x "$INSTALL_DIR/$EXEC_NAME"
-        rm -rf "$BACKUP_DIR" "$STAGING_ROOT"
-    else
-        mv "$BACKUP_DIR" "$INSTALL_DIR" || true
+# The archives hold the app files at their root, so the install folder can also hold files of the user:
+# only the entries of the package (executable, _internal, runtime, licenses) are replaced.
+NAMES="$STAGING_ROOT/package-entries"
+BACKUP_DIR="$INSTALL_DIR/.update-backup.$$"
+ls -A "$STAGED_DIR" > "$NAMES"
+mkdir "$BACKUP_DIR"
+
+restore() {
+    while IFS= read -r NAME; do
+        if [ -e "$BACKUP_DIR/$NAME" ] || [ -L "$BACKUP_DIR/$NAME" ]; then
+            rm -rf -- "$INSTALL_DIR/$NAME"
+            mv -- "$BACKUP_DIR/$NAME" "$INSTALL_DIR/$NAME"
+        fi
+    done < "$NAMES"
+    rm -rf -- "$BACKUP_DIR"
+}
+
+while IFS= read -r NAME; do
+    if [ -e "$INSTALL_DIR/$NAME" ] || [ -L "$INSTALL_DIR/$NAME" ]; then
+        if ! mv -- "$INSTALL_DIR/$NAME" "$BACKUP_DIR/$NAME"; then
+            restore
+            nohup "$INSTALL_DIR/$EXEC_NAME" >/dev/null 2>&1 &
+            exit 1
+        fi
+    fi
+done < "$NAMES"
+
+while IFS= read -r NAME; do
+    if ! mv -- "$STAGED_DIR/$NAME" "$INSTALL_DIR/$NAME"; then
+        # Every old entry is in the backup now, so the entries with these names are all new.
+        while IFS= read -r NEW; do
+            rm -rf -- "$INSTALL_DIR/$NEW"
+        done < "$NAMES"
+        restore
+        nohup "$INSTALL_DIR/$EXEC_NAME" >/dev/null 2>&1 &
         exit 1
     fi
-else
-    # Fallback when only the install directory itself is writable.
-    find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
-    cp -a "$STAGED_DIR"/. "$INSTALL_DIR"/
-    chmod +x "$INSTALL_DIR/$EXEC_NAME"
-    rm -rf "$STAGING_ROOT"
-fi
+done < "$NAMES"
 
+chmod +x "$INSTALL_DIR/$EXEC_NAME"
+rm -rf -- "$BACKUP_DIR" "$STAGING_ROOT"
 nohup "$INSTALL_DIR/$EXEC_NAME" >/dev/null 2>&1 &
 """
     with open(script_path, "w", encoding="utf-8", newline="\n") as f:
@@ -707,12 +729,80 @@ try {
 }
 Start-Sleep -Milliseconds 800
 
-& robocopy $StagedDir $InstallDir /MIR /R:8 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
-if ($LASTEXITCODE -ge 8) {
-    throw "robocopy failed with exit code $LASTEXITCODE"
+$exePath = Join-Path $InstallDir $ExeName
+
+function Move-WithRetry([string]$Source, [string]$Destination) {
+    # Helper processes of the old app can hold its files for a moment after it exits.
+    for ($i = 0; $i -lt 20; $i++) {
+        try {
+            Move-Item -LiteralPath $Source -Destination $Destination -Force
+            return
+        } catch {
+            Start-Sleep -Milliseconds 500
+        }
+    }
+    Move-Item -LiteralPath $Source -Destination $Destination -Force
 }
 
-$exePath = Join-Path $InstallDir $ExeName
+function Restore-Backup([string[]]$Names, [string]$Backup) {
+    foreach ($name in $Names) {
+        $saved = Join-Path $Backup $name
+        if (Test-Path -LiteralPath $saved) {
+            $target = Join-Path $InstallDir $name
+            if (Test-Path -LiteralPath $target) {
+                Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            Move-Item -LiteralPath $saved -Destination $target -Force
+        }
+    }
+    Remove-Item -LiteralPath $Backup -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# The archives hold the app files at their root, so the install folder can also hold files of the user:
+# only the entries of the package (executable, _internal, runtime, licenses) are replaced.
+$names = @(Get-ChildItem -LiteralPath $StagedDir -Force | ForEach-Object { $_.Name })
+$backup = Join-Path $InstallDir (".update-backup-" + $PID)
+New-Item -ItemType Directory -Path $backup -Force | Out-Null
+
+try {
+    foreach ($name in $names) {
+        $target = Join-Path $InstallDir $name
+        if (Test-Path -LiteralPath $target) {
+            Move-WithRetry $target (Join-Path $backup $name)
+        }
+    }
+} catch {
+    Restore-Backup $names $backup
+    Start-Process -FilePath $exePath -WorkingDirectory $InstallDir
+    exit 1
+}
+
+try {
+    foreach ($name in $names) {
+        $source = Join-Path $StagedDir $name
+        if (Test-Path -LiteralPath $source -PathType Container) {
+            & robocopy $source (Join-Path $InstallDir $name) /E /R:8 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+        } else {
+            & robocopy $StagedDir $InstallDir $name /R:8 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+        }
+        if ($LASTEXITCODE -ge 8) {
+            throw "robocopy failed with exit code $LASTEXITCODE"
+        }
+    }
+} catch {
+    # Every old entry is in the backup now, so the entries with these names are all new.
+    foreach ($name in $names) {
+        $target = Join-Path $InstallDir $name
+        if (Test-Path -LiteralPath $target) {
+            Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+    Restore-Backup $names $backup
+    Start-Process -FilePath $exePath -WorkingDirectory $InstallDir
+    exit 1
+}
+
+Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
 Start-Process -FilePath $exePath -WorkingDirectory $InstallDir
 
 Start-Sleep -Milliseconds 500
@@ -752,15 +842,11 @@ def _install_interpreter_update(
         raise RuntimeError("No interpreter JAR asset found in the release.")
 
     version = result.latest_interpreter_version or "latest"
-    if not info.is_frozen and info.interpreter_path and _is_dir_writable(os.path.dirname(info.interpreter_path)):
-        dest_dir = os.path.dirname(os.path.abspath(info.interpreter_path))
-        final_path = os.path.abspath(info.interpreter_path)
-        write_setting = False
-    else:
-        dest_dir = os.path.join(data_dir, "interpreter")
-        os.makedirs(dest_dir, exist_ok=True)
-        final_path = os.path.join(dest_dir, f"antlr-impl-{version}.jar")
-        write_setting = True
+    # Always in the user data folder, on every OS: the bundled JAR can be read-only (/Applications, Program Files)
+    # or locked by the running JVM, and in a source checkout it is a tracked file or a custom build of antlr-impl.
+    dest_dir = os.path.join(data_dir, "interpreter")
+    os.makedirs(dest_dir, exist_ok=True)
+    final_path = os.path.join(dest_dir, f"antlr-impl-{version}.jar")
 
     fd, tmp_path = tempfile.mkstemp(prefix=".interpreter-", suffix=".jar.tmp", dir=dest_dir)
     os.close(fd)
@@ -781,15 +867,7 @@ def _install_interpreter_update(
             log,
             f"Verified JAR integrity and required bridge/parser classes (version: {embedded_version or version}).",
         )
-        try:
-            os.replace(tmp_path, final_path)
-        except PermissionError:
-            # On Windows, a running JVM locks the active JAR; install into user data for next launch.
-            fallback_dir = os.path.join(data_dir, "interpreter")
-            os.makedirs(fallback_dir, exist_ok=True)
-            final_path = os.path.join(fallback_dir, f"antlr-impl-{version}.jar")
-            shutil.move(tmp_path, final_path)
-            write_setting = True
+        os.replace(tmp_path, final_path)
     except Exception:
         if os.path.exists(tmp_path):
             os.remove(tmp_path)
@@ -797,6 +875,8 @@ def _install_interpreter_update(
 
     jvm_running = _is_jvm_running()
     _emit_log(log, f"Installed antlr-impl {version} to {final_path}")
+    if info.interpreter_source == "Custom (settings.ini)":
+        _emit_log(log, "The interpreter set in settings.ini ([editor] interpreter) stays active: remove it to use this one.")
     if jvm_running:
         _emit_log(log, "The Java runtime is already active in this session; restart Assembly Stdio to use the new JAR.")
     else:
@@ -812,8 +892,8 @@ def _install_interpreter_update(
         ),
         needs_restart=jvm_running,
         relaunch_command=_current_relaunch_command(info) if jvm_running else [],
-        updated_jar_path=final_path if write_setting else None,
-        updated_jar_version=version if write_setting else None,
+        updated_jar_path=final_path,
+        updated_jar_version=version,
     )
 
 
@@ -863,7 +943,7 @@ def _install_app_update(
                 "with administrator privileges",
                 "-e",
                 "end run",
-                "--",
+                # The path is absolute, so osascript cannot take it for an option; a "--" would become item 1.
                 archive_path,
             ]
             proc = subprocess.run(cmd, capture_output=True, text=True)
