@@ -195,13 +195,17 @@ Assembly-UI/
 
 ## Updating the interpreter
 
-The repository bundles the interpreter JAR in `resources/antlr_lexers/interpreter.jar`, so no build step is needed to run the app. The interpreter lives in [atom7xyz/antlr-impl](https://github.com/atom7xyz/antlr-impl). To update it, build it with Maven and replace the bundled JAR:
+The interpreter lives in [atom7xyz/antlr-impl](https://github.com/atom7xyz/antlr-impl). A tag such as `1.1.0` in antlr-impl publishes `antlr-impl-1.1.0.jar` in a GitHub Release of that tag.
+
+The release packages bundle the JAR of the latest antlr-impl release: the build workflow downloads it and replaces `resources/antlr_lexers/interpreter.jar` before packaging. While the latest antlr-impl release is older than the debugger bridge that the app uses, the packages bundle the JAR in the repository instead. To ship a new interpreter, publish its antlr-impl release first, then tag the app. The notes of each app release name the antlr-impl release that it bundles. To build with another antlr-impl release, run the workflow from the Actions tab and enter its tag.
+
+The repository also bundles a JAR in `resources/antlr_lexers/interpreter.jar`, so no build step is needed to run the app from source. To update it, download the JAR of the latest antlr-impl release, or build it with Maven, and replace the bundled JAR:
 
 ```bash
 git clone https://github.com/atom7xyz/antlr-impl.git
 cd antlr-impl
 mvn clean package
-cp target/antlr-impl-1.0.0-jar-with-dependencies.jar ../Assembly-UI/resources/antlr_lexers/interpreter.jar
+cp target/antlr-impl-*-jar-with-dependencies.jar ../Assembly-UI/resources/antlr_lexers/interpreter.jar
 ```
 
 To use a different JAR without replacing the bundled one, set this value in `settings.ini`:

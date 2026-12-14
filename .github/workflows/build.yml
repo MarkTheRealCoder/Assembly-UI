@@ -3,8 +3,15 @@ name: Build
 # Builds the package for Windows (.zip), Linux (.tar.gz) and macOS (.pkg installer, Apple Silicon and Intel).
 # - Run workflow (Actions tab) or a push to the branch below: the 4 packages are uploaded as artifacts.
 # - A tag such as v1.0.0: the packages are also attached to a GitHub Release of that tag.
+# The packages bundle the interpreter JAR of the latest antlr-impl release, not the JAR in the repository.
+# While that release is older than the debugger bridge that the app uses, they bundle the JAR in the repository.
 on:
   workflow_dispatch:
+    inputs:
+      antlr_impl:
+        description: "Tag of the antlr-impl release to bundle, such as 1.1.0. Empty: the latest release."
+        required: false
+        default: ""
   push:
     branches: [ci/windows-build]
     tags: ["v*"]
@@ -16,10 +23,49 @@ env:
   PYTHON_VERSION: "3.11"
   JAVA_VERSION: "21"
   JAR: resources/antlr_lexers/interpreter.jar
+  ANTLR_IMPL_REPO: atom7xyz/antlr-impl
 
 jobs:
+  # Downloads the JAR once, so the 4 packages bundle the same version even if antlr-impl releases during the run.
+  interpreter:
+    name: antlr-impl
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.download.outputs.version }}
+    steps:
+      - name: Download the antlr-impl JAR
+        id: download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ inputs.antlr_impl }}
+        run: |
+          version="${REQUESTED:-$(gh release view --repo "$ANTLR_IMPL_REPO" --json tagName --jq .tagName)}"
+          gh release download "$version" --repo "$ANTLR_IMPL_REPO" --pattern "antlr-impl-*.jar" --dir download
+          jars=(download/*.jar)
+          [[ ${#jars[@]} -eq 1 ]] || { echo "Expected one JAR in antlr-impl $version, found: ${jars[*]}"; exit 1; }
+          if ! unzip -l "${jars[0]}" | grep -q "xyz/atom7/bridge/DebugSession.class"; then
+            # A tag entered by hand must work; the latest release falls back to the JAR in the repository.
+            [[ -z "$REQUESTED" ]] || { echo "antlr-impl $version has no debugger bridge"; exit 1; }
+            echo "::warning::antlr-impl $version has no debugger bridge: the packages bundle the JAR in the repository"
+            echo "version=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          mkdir -p jar
+          mv "${jars[0]}" jar/interpreter.jar
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "antlr-impl $version: ${jars[0]}"
+
+      - if: steps.download.outputs.version != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: interpreter
+          path: jar/interpreter.jar
+          if-no-files-found: error
+          retention-days: 14
+
   build:
     name: ${{ matrix.target }}
+    needs: interpreter
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -43,6 +89,13 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
+
+      # Replaces the JAR of the repository with the one of the antlr-impl release.
+      - if: needs.interpreter.outputs.version != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: interpreter
+          path: resources/antlr_lexers
 
       - name: Set the version
         run: |
@@ -101,7 +154,8 @@ jobs:
           jlink --add-modules "$modules" --strip-debug --no-man-pages --no-header-files --compress=zip-6 --output build/runtime
           build/runtime/bin/java --list-modules
 
-      # Starts the reduced runtime through JPype and runs a small IJVM program.
+      # Starts the reduced runtime through JPype and runs a small IJVM program. It also fails if the antlr-impl
+      # release is older than the debugger bridge (xyz.atom7.bridge.DebugSession) that the app uses.
       - name: Check the Java runtime
         run: python packaging/check_runtime.py build/runtime "$JAR"
 
@@ -149,7 +203,7 @@ jobs:
   release:
     name: GitHub Release
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [interpreter, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -160,9 +214,17 @@ jobs:
           path: release
           merge-multiple: true
 
+      # The notes name the antlr-impl release, before the notes that GitHub generates.
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
+          ANTLR_IMPL_VERSION: ${{ needs.interpreter.outputs.version }}
         run: |
           ls -l release
-          gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --title "Assembly Stdio $GITHUB_REF_NAME" --generate-notes
+          if [[ -n "$ANTLR_IMPL_VERSION" ]]; then
+            notes="Interpreter: [antlr-impl $ANTLR_IMPL_VERSION](https://github.com/$ANTLR_IMPL_REPO/releases/tag/$ANTLR_IMPL_VERSION)"
+          else
+            notes="Interpreter: the antlr-impl JAR in the repository"
+          fi
+          gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --title "Assembly Stdio $GITHUB_REF_NAME" \
+            --notes "$notes" --generate-notes
