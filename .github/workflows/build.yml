@@ -3,13 +3,12 @@ name: Build
 # Builds the package for Windows (.zip), Linux (.tar.gz) and macOS (.pkg installer, Apple Silicon and Intel).
 # - Run workflow (Actions tab) or a push to the branch below: the 4 packages are uploaded as artifacts.
 # - A tag such as v1.0.0: the packages are also attached to a GitHub Release of that tag.
-# The packages bundle the interpreter JAR of the latest antlr-impl release, not the JAR in the repository.
-# While that release is older than the debugger bridge that the app uses, they bundle the JAR in the repository.
+# The packages bundle the interpreter JAR of the latest compatible antlr-impl release, not the JAR in the repository.
 on:
   workflow_dispatch:
     inputs:
       antlr_impl:
-        description: "Tag of the antlr-impl release to bundle, such as 1.1.0. Empty: the latest release."
+        description: "Tag of the antlr-impl release to bundle, such as 1.2.0. Empty: latest compatible 1.x release."
         required: false
         default: ""
   push:
@@ -24,39 +23,37 @@ env:
   JAVA_VERSION: "21"
   JAR: resources/antlr_lexers/interpreter.jar
   ANTLR_IMPL_REPO: atom7xyz/antlr-impl
+  ANTLR_IMPL_MAJOR: "1"
 
 jobs:
-  # Downloads the JAR once, so the 4 packages bundle the same version even if antlr-impl releases during the run.
+  # Downloads and verifies the JAR once, so all 4 packages bundle the exact same release even if antlr-impl releases mid-run.
   interpreter:
     name: antlr-impl
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.download.outputs.version }}
+      sha256: ${{ steps.download.outputs.sha256 }}
     steps:
-      - name: Download the antlr-impl JAR
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Download and verify the antlr-impl JAR
         id: download
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED: ${{ inputs.antlr_impl }}
         run: |
-          version="${REQUESTED:-$(gh release view --repo "$ANTLR_IMPL_REPO" --json tagName --jq .tagName)}"
-          gh release download "$version" --repo "$ANTLR_IMPL_REPO" --pattern "antlr-impl-*.jar" --dir download
-          jars=(download/*.jar)
-          [[ ${#jars[@]} -eq 1 ]] || { echo "Expected one JAR in antlr-impl $version, found: ${jars[*]}"; exit 1; }
-          if ! unzip -l "${jars[0]}" | grep -q "xyz/atom7/bridge/DebugSession.class"; then
-            # A tag entered by hand must work; the latest release falls back to the JAR in the repository.
-            [[ -z "$REQUESTED" ]] || { echo "antlr-impl $version has no debugger bridge"; exit 1; }
-            echo "::warning::antlr-impl $version has no debugger bridge: the packages bundle the JAR in the repository"
-            echo "version=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          mkdir -p jar
-          mv "${jars[0]}" jar/interpreter.jar
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "antlr-impl $version: ${jars[0]}"
+          python packaging/fetch_interpreter.py \
+            --repo "$ANTLR_IMPL_REPO" \
+            --major "$ANTLR_IMPL_MAJOR" \
+            --tag "$REQUESTED" \
+            --output jar/interpreter.jar \
+            --github-output "$GITHUB_OUTPUT"
 
-      - if: steps.download.outputs.version != ''
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: interpreter
           path: jar/interpreter.jar
@@ -90,9 +87,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # Replaces the JAR of the repository with the one of the antlr-impl release.
-      - if: needs.interpreter.outputs.version != ''
-        uses: actions/download-artifact@v4
+      # Replaces the JAR of the repository with the verified one from the antlr-impl release.
+      - uses: actions/download-artifact@v4
         with:
           name: interpreter
           path: resources/antlr_lexers
@@ -108,6 +104,12 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
           cache-dependency-path: requirements.txt
+
+      - name: Verify the interpreter JAR checksum
+        env:
+          EXPECTED_SHA256: ${{ needs.interpreter.outputs.sha256 }}
+        run: |
+          python -c "import hashlib, pathlib, sys; got = hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest(); assert got == sys.argv[2], f'SHA-256 mismatch: {got} != {sys.argv[2]}'; print(f'Verified {sys.argv[1]} (sha256:{got})')" "$JAR" "$EXPECTED_SHA256"
 
       # Full JDK: jdeps and jlink make the reduced runtime that ships with the app.
       - uses: actions/setup-java@v5
@@ -154,8 +156,7 @@ jobs:
           jlink --add-modules "$modules" --strip-debug --no-man-pages --no-header-files --compress=zip-6 --output build/runtime
           build/runtime/bin/java --list-modules
 
-      # Starts the reduced runtime through JPype and runs a small IJVM program. It also fails if the antlr-impl
-      # release is older than the debugger bridge (xyz.atom7.bridge.DebugSession) that the app uses.
+      # Starts the reduced runtime through JPype and verifies the full IJVM + 8088 bridge and analyzer contract.
       - name: Check the Java runtime
         run: python packaging/check_runtime.py build/runtime "$JAR"
 
@@ -222,13 +223,15 @@ jobs:
           ANTLR_IMPL_VERSION: ${{ needs.interpreter.outputs.version }}
         run: |
           ls -l release
-          if [[ -n "$ANTLR_IMPL_VERSION" ]]; then
-            notes="Interpreter: [antlr-impl $ANTLR_IMPL_VERSION](https://github.com/$ANTLR_IMPL_REPO/releases/tag/$ANTLR_IMPL_VERSION)"
-          else
-            notes="Interpreter: the antlr-impl JAR in the repository"
+          if [[ -z "$ANTLR_IMPL_VERSION" ]]; then
+            echo "Missing resolved antlr-impl version"
+            exit 1
           fi
+          notes="Interpreter: [antlr-impl $ANTLR_IMPL_VERSION](https://github.com/$ANTLR_IMPL_REPO/releases/tag/$ANTLR_IMPL_VERSION)"
           if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --title "Assembly Stdio $GITHUB_REF_NAME" \
+            gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" \
+              --title "Assembly Stdio $GITHUB_REF_NAME" \
+              --verify-tag \
               --notes "$notes" --generate-notes
             exit 0
           fi
@@ -237,7 +240,9 @@ jobs:
           gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json body --jq .body > body.md
           if [[ "$(head -n 1 body.md | tr -d '\r')" == Interpreter:* ]]; then
             { echo "$notes"; tail -n +2 body.md; } > notes.md
-          else
+          elif [[ -s body.md ]]; then
             { echo "$notes"; echo; cat body.md; } > notes.md
+          else
+            echo "$notes" > notes.md
           fi
           gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
