@@ -80,7 +80,7 @@ jobs:
       # Before the build tools, so the list holds only the packages that ship with the app.
       - name: Collect the licenses of the Python packages
         run: |
-          pip install pip-licenses
+          pip install "pip-licenses==5.5.5"
           mkdir -p build/licenses
           pip-licenses --with-license-file --no-license-path --format=plain-vertical \
             --ignore-packages pip-licenses prettytable wcwidth pip setuptools wheel \
