@@ -60,8 +60,8 @@ The packages are not signed, so macOS and Windows ask you to confirm them the fi
 
 #### Windows
 
-1. Extract the ZIP, for example with right-click > **Extract All**. Do not run the app from inside the ZIP.
-2. Move the extracted `AssemblyStdio` folder where you want to keep it, for example in your user folder. Keep the files together: `AssemblyStdio.exe` needs the `_internal` and `runtime` folders next to it.
+1. Extract the ZIP, for example with right-click > **Extract All**. Windows puts the files of the app in a folder with the name of the ZIP. Do not run the app from inside the ZIP.
+2. Move the extracted folder where you want to keep it, for example in your user folder, and rename it if you like. Keep the files together: `AssemblyStdio.exe` needs the `_internal` and `runtime` folders next to it.
 3. Open `AssemblyStdio.exe`. If SmartScreen says that Windows protected your PC, click **More info**, then **Run anyway**.
 
 To start the app from the Start menu, right-click `AssemblyStdio.exe` and choose **Pin to Start**.
@@ -70,12 +70,15 @@ To start the app from the Start menu, right-click `AssemblyStdio.exe` and choose
 
 The package needs glibc 2.35 or later: Ubuntu 22.04, Debian 12, Fedora 36, or a later release. It runs on X11, and on Wayland through XWayland.
 
+The files of the app are at the root of the archive, so extract it into a folder of its own:
+
 ```bash
-tar -xzf AssemblyStdio-linux-x64.tar.gz
+mkdir AssemblyStdio
+tar -xzf AssemblyStdio-linux-x64.tar.gz -C AssemblyStdio
 ./AssemblyStdio/AssemblyStdio
 ```
 
-Keep the files of the `AssemblyStdio` folder together: the executable needs the `_internal` and `runtime` folders next to it.
+**Extract Here** of the file manager also creates a folder with the name of the archive. Keep the files of the folder together: the executable needs the `_internal` and `runtime` folders next to it.
 
 ### Run from source
 

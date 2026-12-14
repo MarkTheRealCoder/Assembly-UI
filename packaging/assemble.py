@@ -5,7 +5,8 @@ Makes the release package from the PyInstaller output, the Java runtime and the 
 
 It reads dist/ (PyInstaller), build/runtime (jlink) and build/licenses/python-packages.txt, and writes:
 - package/AssemblyStdio/, the folder that users get
-- release/AssemblyStdio-<target>.zip on Windows, .tar.gz on Linux, or .pkg on macOS
+- release/AssemblyStdio-<target>.zip on Windows, .tar.gz on Linux, or .pkg on macOS. The archives hold the files
+  of package/AssemblyStdio at their root.
 
 On macOS the folder holds only AssemblyStdio.app, with the runtime in Contents/Resources/runtime and the licenses
 in Contents/Resources/licenses. The .pkg installer puts the app in /Applications. The installer is not signed:
@@ -143,7 +144,11 @@ def macos_installer(target: str, output: str) -> None:
 
 
 def archive(target: str) -> str:
-    """ Archives package/AssemblyStdio, keeping the folder as the root of the archive, or makes the macOS installer. """
+    """
+    Archives the content of package/AssemblyStdio, or makes the macOS installer. The files of the app are at the
+    root of the archive, with no AssemblyStdio folder around them: extracting the archive to a folder of its name,
+    as Extract All of Windows does, gives the app directly.
+    """
     release = path("release")
     shutil.rmtree(release, ignore_errors=True)
     os.makedirs(release)
@@ -158,12 +163,13 @@ def archive(target: str) -> str:
             for folder, _dirs, files in os.walk(source):
                 for name in files:
                     full = os.path.join(folder, name)
-                    archive_file.write(full, os.path.relpath(full, os.path.dirname(source)))
+                    archive_file.write(full, os.path.relpath(full, source))
     else:
         # A tar archive keeps the executable permission, which a ZIP made here would lose.
         output = os.path.join(release, f"{NAME}-{target}.tar.gz")
         with tarfile.open(output, "w:gz") as archive_file:
-            archive_file.add(source, arcname=NAME)
+            for name in sorted(os.listdir(source)):
+                archive_file.add(os.path.join(source, name), arcname=name)
     return output
 
 
