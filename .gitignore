@@ -9,3 +9,4 @@ runtime/
 __pycache__/
 package/
 release/
+resources/build_info.json

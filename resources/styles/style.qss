@@ -689,3 +689,161 @@ QFrame#ContextWindow CompoundMemoryChunk > QFrame#ContextHeader > QLabel {
     margin: 0px;
     font-size: 12px;
 }
+
+QDialog#AboutDialog, QDialog#UpdateDialog {
+    background-color: var(---generic-background-color);
+    border: 1px solid var(---generic-light-tab-color);
+}
+
+QPushButton#DialogCloseButton {
+    background-color: transparent;
+    border: none;
+    min-width: 32px;
+    max-width: 32px;
+    min-height: 32px;
+    max-height: 32px;
+}
+
+QPushButton#DialogCloseButton:hover {
+    background-color: #F44747;
+}
+
+QLabel#AboutAppName {
+    color: var(---generic-highlight-text-color);
+    font-size: 18px;
+    font-weight: bold;
+    background-color: transparent;
+}
+
+QLabel#AboutSubtitle {
+    color: var(---generic-text-color);
+    font-size: 12px;
+    background-color: transparent;
+}
+
+QFrame#AboutCard {
+    background-color: var(---generic-light-background-color);
+    border: 1px solid var(---generic-light-tab-color);
+    border-radius: 6px;
+}
+
+QLabel#AboutSectionTitle {
+    color: var(---generic-highlightable-text);
+    font-size: 12px;
+    font-weight: bold;
+    background-color: transparent;
+}
+
+QLabel#AboutKey {
+    color: var(---generic-extras-color);
+    font-size: 12px;
+    min-width: 125px;
+    background-color: transparent;
+}
+
+QLabel#AboutValue {
+    color: var(---generic-text-color);
+    font-size: 12px;
+    background-color: transparent;
+}
+
+QLabel#AboutValue[status="ok"] {
+    color: #3FB950;
+}
+
+QLabel#AboutValue[status="warn"] {
+    color: #F44747;
+}
+
+QLabel#AboutHashValue {
+    color: var(---generic-highlight-text-color);
+    font-family: "JetBrains Mono", "Consolas", monospace;
+    font-size: 11px;
+    background-color: transparent;
+}
+
+QLabel#UpdateStatus {
+    color: var(---generic-highlight-text-color);
+    font-size: 14px;
+    font-weight: bold;
+    background-color: transparent;
+}
+
+QLabel#UpdatePhase {
+    color: var(---generic-text-color);
+    font-size: 12px;
+    background-color: transparent;
+}
+
+QProgressBar#UpdateProgress {
+    background-color: var(---generic-light-background-color);
+    border: 1px solid var(---generic-light-tab-color);
+    border-radius: 4px;
+    color: var(---generic-highlight-text-color);
+    text-align: center;
+    font-size: 11px;
+}
+
+QProgressBar#UpdateProgress::chunk {
+    background-color: var(---generic-light-tab-border-color);
+    border-radius: 3px;
+}
+
+QProgressBar#UpdateProgress[state="success"]::chunk {
+    background-color: #3FB950;
+}
+
+QProgressBar#UpdateProgress[state="error"]::chunk {
+    background-color: #DA3633;
+}
+
+QPlainTextEdit#UpdateLog {
+    background-color: #181818;
+    color: var(---generic-text-color);
+    border: 1px solid var(---generic-light-tab-color);
+    border-radius: 4px;
+    font-family: "JetBrains Mono", "Consolas", monospace;
+    font-size: 11px;
+    padding: 6px;
+}
+
+QPushButton#ModalPrimaryButton {
+    background-color: var(---generic-light-tab-border-color);
+    color: var(---generic-highlight-text-color);
+    border: 1px solid var(---generic-light-tab-border-color);
+    border-radius: 6px;
+    padding: 4px 12px;
+    font-weight: bold;
+}
+
+QPushButton#ModalPrimaryButton:hover {
+    background-color: #1A8AD4;
+}
+
+QPushButton#ModalPrimaryButton[variant="success"] {
+    background-color: #2EA043;
+    border: 1px solid #3FB950;
+}
+
+QPushButton#ModalPrimaryButton[variant="success"]:hover {
+    background-color: #3FB950;
+}
+
+QPushButton#ModalPrimaryButton:disabled, QPushButton#ModalSecondaryButton:disabled {
+    background-color: var(---generic-tab-color);
+    color: #7A7A7A;
+    border: 1px solid var(---generic-tab-color);
+}
+
+QPushButton#ModalSecondaryButton {
+    background-color: var(---generic-light-background-color);
+    color: var(---generic-highlight-text-color);
+    border: 1px solid var(---generic-light-tab-color);
+    border-radius: 6px;
+    padding: 4px 12px;
+}
+
+QPushButton#ModalSecondaryButton:hover {
+    background-color: var(---generic-highlight-background-color);
+    border: 1px solid var(---generic-highlight-text-color);
+}

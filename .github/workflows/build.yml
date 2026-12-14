@@ -111,6 +111,24 @@ jobs:
         run: |
           python -c "import hashlib, pathlib, sys; got = hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest(); assert got == sys.argv[2], f'SHA-256 mismatch: {got} != {sys.argv[2]}'; print(f'Verified {sys.argv[1]} (sha256:{got})')" "$JAR" "$EXPECTED_SHA256"
 
+      - name: Write build metadata
+        env:
+          ANTLR_IMPL_VERSION: ${{ needs.interpreter.outputs.version }}
+          ANTLR_IMPL_SHA256: ${{ needs.interpreter.outputs.sha256 }}
+        run: |
+          python packaging/write_build_info.py \
+            --app-version "$APP_VERSION" \
+            --app-commit "$GITHUB_SHA" \
+            --app-repo "$GITHUB_REPOSITORY" \
+            --build-target "${{ matrix.target }}" \
+            --interpreter-version "$ANTLR_IMPL_VERSION" \
+            --interpreter-repo "$ANTLR_IMPL_REPO" \
+            --interpreter-major "$ANTLR_IMPL_MAJOR" \
+            --interpreter-jar "$JAR" \
+            --expected-sha256 "$ANTLR_IMPL_SHA256" \
+            --java-version "$JAVA_VERSION" \
+            --output resources/build_info.json
+
       # Full JDK: jdeps and jlink make the reduced runtime that ships with the app.
       - uses: actions/setup-java@v5
         with:
