@@ -195,11 +195,17 @@ Assembly-UI/
 
 ## Updating the interpreter
 
-The interpreter lives in [atom7xyz/antlr-impl](https://github.com/atom7xyz/antlr-impl). A tag such as `1.1.0` in antlr-impl publishes `antlr-impl-1.1.0.jar` in a GitHub Release of that tag.
+The interpreter lives in [atom7xyz/antlr-impl](https://github.com/atom7xyz/antlr-impl). A tag such as `1.2.0` in antlr-impl publishes `antlr-impl-1.2.0.jar` (and its `.sha256` checksum) in a GitHub Release of that tag.
 
-The release packages bundle the JAR of the latest antlr-impl release: the build workflow downloads it and replaces `resources/antlr_lexers/interpreter.jar` before packaging. While the latest antlr-impl release is older than the debugger bridge that the app uses, the packages bundle the JAR in the repository instead. To ship a new interpreter, publish its antlr-impl release first, then tag the app. The notes of each app release name the antlr-impl release that it bundles. To build with another antlr-impl release, run the workflow from the Actions tab and enter its tag.
+The release packages bundle the JAR of the latest compatible `1.x` antlr-impl release (ignoring drafts and pre-releases): the build workflow downloads it via `packaging/fetch_interpreter.py`, verifies its SHA-256 checksum and required classes, replaces `resources/antlr_lexers/interpreter.jar`, and runs the IJVM + 8088 bridge and analyzer contract checks (`packaging/check_runtime.py`) before packaging. If the backend release is missing, corrupted, or incompatible, the build fails rather than shipping a stale JAR. To ship a new interpreter, publish its antlr-impl release first, then tag the app. The notes of each app release name the antlr-impl release that it bundles. To build with another antlr-impl release, run the workflow from the Actions tab and enter its tag.
 
-The repository also bundles a JAR in `resources/antlr_lexers/interpreter.jar`, so no build step is needed to run the app from source. To update it, download the JAR of the latest antlr-impl release, or build it with Maven, and replace the bundled JAR:
+The repository also bundles a JAR in `resources/antlr_lexers/interpreter.jar`, so no build step is needed to run the app from source. To update it to the latest compatible release, run:
+
+```bash
+python packaging/fetch_interpreter.py
+```
+
+Or build it locally with Maven and replace the bundled JAR:
 
 ```bash
 git clone https://github.com/atom7xyz/antlr-impl.git
