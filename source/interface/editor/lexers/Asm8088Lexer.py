@@ -24,6 +24,7 @@ class Asm8088Lexer(Utf8Styling, CompletionSource, QsciLexerCustom):
     Label = 9
 
     STRINGS = True
+    COMMENTS = (';', '//', '!')
     ___LABEL = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*:")
     ___CONSTANT = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=")
 
@@ -136,7 +137,7 @@ class Asm8088Lexer(Utf8Styling, CompletionSource, QsciLexerCustom):
                 i += 1
                 continue
             
-            # Handle comments (// or ;)
+            # Handle comments (//, ; or !)
             if i < len(text) - 1 and text[i:i+2] == '//':
                 comment_end = text.find('\n', i)
                 if comment_end == -1:
@@ -145,7 +146,7 @@ class Asm8088Lexer(Utf8Styling, CompletionSource, QsciLexerCustom):
                 self.setStyling(comment_length, self.Comment)
                 i = comment_end
                 continue
-            elif char == ';':
+            elif char in ';!':
                 comment_end = text.find('\n', i)
                 if comment_end == -1:
                     comment_end = len(text)
