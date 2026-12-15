@@ -1,47 +1,36 @@
-"""
-Modal dialog that checks for Assembly Stdio / antlr-impl updates and installs them with
-a live progress bar and scrollable log viewer.
-"""
-from __future__ import annotations
-
 import os
 import tempfile
 import threading
 from typing import Optional
 
-from PyQt5.QtCore import QSize, QStandardPaths, QThread, QUrl, Qt, pyqtSignal
-from PyQt5.QtGui import QDesktopServices, QIcon, QTextCursor
-from PyQt5.QtWidgets import (
-    QApplication,
-    QDialog,
-    QHBoxLayout,
-    QLabel,
-    QPlainTextEdit,
-    QProgressBar,
-    QPushButton,
-    QSizePolicy,
-    QVBoxLayout,
-)
+from PyQt5.QtCore import QStandardPaths, QThread, QUrl, Qt, pyqtSignal
+from PyQt5.QtGui import QDesktopServices, QTextCursor
+from PyQt5.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QProgressBar, QPushButton,
+                             QSizePolicy, QVBoxLayout)
 
 from source.comms.events import ClosingEvent
 from source.comms.handlers import EventRegister
-from source.filesystem import find_path
 from source.interface import createLayout
+from source.interface.modals.Window import add_title_controls
 from source.interface.shared import Settings
-from source.interface.templates import GenericButton, Title, create_toast
+from source.interface.templates import CloseButton, Title, create_toast
 from source.platform import Desktop, isMac
 from source.platform.AppInfo import AppInfo, collect_runtime_app_info
-from source.platform.Updater import (
-    InstallResult,
-    UpdateCancelled,
-    UpdateCheckResult,
-    check_for_updates,
-    install_update,
-    launch_restart_action,
-)
+from source.platform.Updater import (InstallResult, UpdateCancelled, UpdateCheckResult, check_for_updates,
+                                     install_update, launch_restart_action)
+
+
+def openUpdateDialog(parent, on_interpreter_updated=None):
+    """Open the modal Update dialog."""
+    dialog = UpdateDialog(parent)
+    if callable(on_interpreter_updated):
+        dialog.interpreter_updated.connect(on_interpreter_updated)
+    dialog.exec_()
+    dialog.deleteLater()
 
 
 def _writable_data_dir() -> str:
+    """Return the user data folder, or a folder in the temp folder if it cannot be created."""
     location = QStandardPaths.writableLocation(QStandardPaths.AppDataLocation)
     if location:
         try:
@@ -65,7 +54,7 @@ class _CheckWorker(QThread):
         super().__init__(parent)
         self._cancel_event = cancel_event
 
-    def run(self) -> None:
+    def run(self):
         try:
             info = collect_runtime_app_info()
             result = check_for_updates(
@@ -78,6 +67,7 @@ class _CheckWorker(QThread):
         except UpdateCancelled:
             self.cancelled.emit()
         except Exception as exc:
+            # PyQt aborts the application if an exception leaves QThread.run.
             self.failed.emit(str(exc))
 
 
@@ -88,21 +78,15 @@ class _InstallWorker(QThread):
     cancelled = pyqtSignal()
     failed = pyqtSignal(str)
 
-    def __init__(
-        self,
-        check_result: UpdateCheckResult,
-        info: AppInfo,
-        data_dir: str,
-        cancel_event: threading.Event,
-        parent=None,
-    ):
+    def __init__(self, check_result: UpdateCheckResult, info: AppInfo, data_dir: str,
+                 cancel_event: threading.Event, parent=None):
         super().__init__(parent)
         self._check_result = check_result
         self._info = info
         self._data_dir = data_dir
         self._cancel_event = cancel_event
 
-    def run(self) -> None:
+    def run(self):
         try:
             install_result = install_update(
                 self._check_result,
@@ -116,62 +100,33 @@ class _InstallWorker(QThread):
         except UpdateCancelled:
             self.cancelled.emit()
         except Exception as exc:
+            # PyQt aborts the application if an exception leaves QThread.run.
             self.failed.emit(str(exc))
 
 
-class UpdateDialog(QDialog):
-    """Frameless modal updater dialog with a progress bar, live log viewer, and safe install/restart controls."""
-
-    interpreter_updated = pyqtSignal()
-
-    def __init__(self, parent=None):
+class UpdateDialogGraphics(QDialog):
+    def __init__(self, parent):
         super().__init__(parent, Qt.Dialog | Qt.FramelessWindowHint)
-        self.setObjectName("UpdateDialog")
-        self.setWindowTitle("Update Assembly Stdio")
+        self._centered = False
+        self.configurations()
+
+    def configurations(self):
+        self.setObjectName("Updater")
+        self.setWindowTitle("Updater")
         # Cocoa turns window-modal children into sheets.
         self.setWindowModality(Qt.ApplicationModal if isMac() else Qt.WindowModal)
         self.setMinimumSize(580, 420)
         self.resize(620, 450)
 
-        self._worker: Optional[QThread] = None
-        self._cancel_event = threading.Event()
-        self._app_info: Optional[AppInfo] = None
-        self._check_result: Optional[UpdateCheckResult] = None
-        self._install_result: Optional[InstallResult] = None
-        self._primary_action_kind: str = ""
-        self._centered = False
-
-        self._build_ui()
-        self._start_check()
-
-    def _build_ui(self) -> None:
-        root = createLayout(QVBoxLayout, self)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(0)
-
-        # Header bar
-        header_layout = createLayout(QHBoxLayout)
-        header_layout.setContentsMargins(14, 4, 4, 4)
+        layout: QVBoxLayout = createLayout(QVBoxLayout, self)
+        tlayout: QHBoxLayout = createLayout(QHBoxLayout)
+        blayout: QVBoxLayout = createLayout(QVBoxLayout)
+        buttons: QHBoxLayout = createLayout(QHBoxLayout)
 
         title = Title(self)
-        title.setText("Update Assembly Stdio")
-        title.setFixedHeight(32)
-
-        self._close_x = GenericButton(self)
-        self._close_x.setObjectName("DialogCloseButton")
-        self._close_x.setFixedSize(32, 32)
-        self._close_x.setIcon(GenericButton.rerenderIcon(QIcon(find_path("close.svg")), "#569CD6"))
-        self._close_x.setIconSize(QSize(16, 16))
-        self._close_x.clicked.connect(self.close)
-
-        header_layout.addWidget(title, 1)
-        header_layout.addWidget(self._close_x)
-        root.addLayout(header_layout)
-
-        # Body
-        body = createLayout(QVBoxLayout)
-        body.setContentsMargins(18, 10, 18, 16)
-        body.setSpacing(10)
+        title.setText("Updater")
+        add_title_controls(self, tlayout, title, "Updater")
+        self._close_x = self.findChild(CloseButton)
 
         self._status = QLabel("Checking for updates...", self)
         self._status.setObjectName("UpdateStatus")
@@ -188,77 +143,91 @@ class UpdateDialog(QDialog):
         self._progress.setRange(0, 0)
 
         log_header = QLabel("Log", self)
-        log_header.setObjectName("AboutSectionTitle")
+        log_header.setObjectName("InfoHeader")
 
         self._log = QPlainTextEdit(self)
         self._log.setObjectName("UpdateLog")
+        # Its scroll bars were polished before it had a name, so the UpdateLog rules need a new polish.
+        scrollbar = self._log.horizontalScrollBar()
+        scrollbar.style().unpolish(scrollbar)
+        scrollbar.style().polish(scrollbar)
         self._log.setReadOnly(True)
         self._log.setLineWrapMode(QPlainTextEdit.NoWrap)
         self._log.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
-        # Footer buttons
-        buttons = createLayout(QHBoxLayout)
+        self._copy_log = self.createButton("Copy Log", 92)
+        self._cancel = self.createButton("Cancel", 92)
+        self._primary = self.createButton("Install Update", 130)
+        self._primary.hide()
+        self._close = self.createButton("Close", 88)
+
         buttons.setSpacing(8)
-
-        self._copy_log_btn = QPushButton("Copy Log", self)
-        self._copy_log_btn.setObjectName("ModalSecondaryButton")
-        self._copy_log_btn.setMinimumSize(92, 30)
-        self._copy_log_btn.clicked.connect(self._copy_log)
-
-        self._cancel_btn = QPushButton("Cancel", self)
-        self._cancel_btn.setObjectName("ModalSecondaryButton")
-        self._cancel_btn.setMinimumSize(92, 30)
-        self._cancel_btn.clicked.connect(self._cancel_operation)
-
-        self._primary_btn = QPushButton("Install Update", self)
-        self._primary_btn.setObjectName("ModalPrimaryButton")
-        self._primary_btn.setMinimumSize(130, 30)
-        self._primary_btn.clicked.connect(self._on_primary_clicked)
-        self._primary_btn.hide()
-
-        self._close_btn = QPushButton("Close", self)
-        self._close_btn.setObjectName("ModalSecondaryButton")
-        self._close_btn.setMinimumSize(88, 30)
-        self._close_btn.clicked.connect(self.close)
-
-        buttons.addWidget(self._copy_log_btn)
+        buttons.addWidget(self._copy_log)
         buttons.addStretch()
-        buttons.addWidget(self._cancel_btn)
-        buttons.addWidget(self._primary_btn)
-        buttons.addWidget(self._close_btn)
+        buttons.addWidget(self._cancel)
+        buttons.addWidget(self._primary)
+        buttons.addWidget(self._close)
 
-        body.addWidget(self._status)
-        body.addWidget(self._phase)
-        body.addWidget(self._progress)
-        body.addWidget(log_header)
-        body.addWidget(self._log, 1)
-        body.addLayout(buttons)
+        blayout.setContentsMargins(18, 10, 18, 16)
+        blayout.setSpacing(10)
+        blayout.addWidget(self._status)
+        blayout.addWidget(self._phase)
+        blayout.addWidget(self._progress)
+        blayout.addWidget(log_header)
+        blayout.addWidget(self._log, 1)
+        blayout.addLayout(buttons)
 
-        root.addLayout(body, 1)
+        layout.addLayout(tlayout)
+        layout.addLayout(blayout, 1)
+        self.setLayout(layout)
 
-    def showEvent(self, event) -> None:
-        super().showEvent(event)
-        if not self._centered:
-            self._centered = True
-            Desktop.centerWidget(self, self.parentWidget())
+    def createButton(self, text: str, width: int) -> QPushButton:
+        button = QPushButton(text, self)
+        button.setObjectName("DialogButton")
+        button.setMinimumSize(width, 30)
+        return button
 
-    def _set_progress_state(self, state: str) -> None:
+    def setProgressState(self, state: str):
         self._progress.setProperty("state", state)
         self._progress.style().unpolish(self._progress)
         self._progress.style().polish(self._progress)
 
-    def _set_primary_style(self, variant: str) -> None:
-        self._primary_btn.setProperty("variant", variant)
-        self._primary_btn.style().unpolish(self._primary_btn)
-        self._primary_btn.style().polish(self._primary_btn)
+    def setPrimaryStyle(self, variant: str):
+        self._primary.setProperty("variant", variant)
+        self._primary.style().unpolish(self._primary)
+        self._primary.style().polish(self._primary)
 
-    def _append_log(self, line: str) -> None:
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._centered:
+            self._centered = True
+            self.centerOnScreen()
+
+    def centerOnScreen(self):
+        Desktop.centerWidget(self, self.parentWidget())
+
+
+class UpdateDialogLogic(UpdateDialogGraphics):
+    interpreter_updated = pyqtSignal()
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self._worker: Optional[QThread] = None
+        self._cancel_event = threading.Event()
+        self._app_info: Optional[AppInfo] = None
+        self._check_result: Optional[UpdateCheckResult] = None
+        self._install_result: Optional[InstallResult] = None
+        self._primary_action = ""
+
+    def appendLog(self, line: str):
         self._log.appendPlainText(line)
         cursor = self._log.textCursor()
         cursor.movePosition(QTextCursor.End)
         self._log.setTextCursor(cursor)
+        # The cursor at the end of a long line would scroll the log sideways.
+        self._log.horizontalScrollBar().setValue(0)
 
-    def _on_progress(self, current: int, total: int, phase: str) -> None:
+    def onProgress(self, current: int, total: int, phase: str):
         self._phase.setText(phase)
         if total <= 0:
             if self._progress.maximum() != 0:
@@ -266,124 +235,103 @@ class UpdateDialog(QDialog):
         else:
             if self._progress.maximum() != 100:
                 self._progress.setRange(0, 100)
-            pct = max(0, min(100, int((current * 100) / total)))
-            self._progress.setValue(pct)
+            self._progress.setValue(max(0, min(100, int((current * 100) / total))))
 
-    def _set_busy(self, busy: bool) -> None:
-        self._cancel_btn.setVisible(busy)
-        self._cancel_btn.setEnabled(busy)
-        self._close_btn.setEnabled(not busy)
+    def setBusy(self, busy: bool):
+        self._cancel.setVisible(busy)
+        self._cancel.setEnabled(busy)
+        self._close.setEnabled(not busy)
         self._close_x.setEnabled(not busy)
         if busy:
-            self._primary_btn.hide()
+            self._primary.hide()
 
-    def _start_check(self) -> None:
+    def showPrimary(self, action: str, text: str, variant: str = "primary", focus: bool = False):
+        self._primary_action = action
+        self._primary.setText(text)
+        self.setPrimaryStyle(variant)
+        self._primary.show()
+        if focus:
+            self._primary.setDefault(True)
+            self._primary.setFocus()
+
+    def startWorker(self, worker: QThread):
+        worker.log_line.connect(self.appendLog)
+        worker.progress_update.connect(self.onProgress)
+        worker.cancelled.connect(self.onCancelled)
+        worker.failed.connect(self.onFailed)
+        worker.finished.connect(worker.deleteLater)
+        self._worker = worker
+        worker.start()
+
+    def startCheck(self):
         if self._worker is not None and self._worker.isRunning():
             return
         self._check_result = None
         self._install_result = None
-        self._primary_action_kind = ""
+        self._primary_action = ""
         self._cancel_event = threading.Event()
         self._status.setText("Checking for updates...")
         self._phase.setText("Contacting GitHub Releases...")
-        self._set_progress_state("active")
+        self.setProgressState("active")
         self._progress.setRange(0, 0)
-        self._set_busy(True)
+        self.setBusy(True)
 
         worker = _CheckWorker(self._cancel_event, self)
-        worker.log_line.connect(self._append_log)
-        worker.progress_update.connect(self._on_progress)
-        worker.finished_check.connect(self._on_check_finished)
-        worker.cancelled.connect(self._on_cancelled)
-        worker.failed.connect(self._on_failed)
-        worker.finished.connect(worker.deleteLater)
-        self._worker = worker
-        worker.start()
+        worker.finished_check.connect(self.onCheckFinished)
+        self.startWorker(worker)
 
-    def _on_check_finished(self, info: AppInfo, result: UpdateCheckResult) -> None:
+    def onCheckFinished(self, info: AppInfo, result: UpdateCheckResult):
         self._worker = None
         self._app_info = info
         self._check_result = result
-        self._set_busy(False)
+        self.setBusy(False)
         self._status.setText(result.summary)
+        self._progress.setRange(0, 100)
 
         if result.kind in ("app", "interpreter"):
-            self._set_progress_state("active")
-            self._progress.setRange(0, 100)
+            self.setProgressState("active")
             self._progress.setValue(0)
             if result.kind == "app":
-                self._phase.setText(
-                    f"Ready to download and install Assembly Stdio v{result.latest_app_version}."
-                )
+                self._phase.setText(f"Ready to download and install Assembly Stdio v{result.latest_app_version}.")
             else:
-                self._phase.setText(
-                    f"Ready to download and install antlr-impl {result.latest_interpreter_version}."
-                )
+                self._phase.setText(f"Ready to download and install antlr-impl {result.latest_interpreter_version}.")
             if result.kind == "app" and result.app_release_notes:
-                self._append_log("--- Release Notes ---")
-                for note_line in result.app_release_notes.splitlines()[:12]:
-                    self._append_log(note_line)
-                self._append_log("---------------------")
-            self._primary_action_kind = "install"
-            self._primary_btn.setText("Install Update")
-            self._set_primary_style("primary")
-            self._primary_btn.show()
-            self._primary_btn.setDefault(True)
-            self._primary_btn.setFocus()
+                self.appendLog("--- Release Notes ---")
+                for line in result.app_release_notes.splitlines()[:12]:
+                    self.appendLog(line)
+                self.appendLog("---------------------")
+            self.showPrimary("install", "Install Update", focus=True)
         elif result.kind == "app_manual":
-            self._set_progress_state("active")
-            self._progress.setRange(0, 100)
+            self.setProgressState("active")
             self._progress.setValue(100)
             self._phase.setText("Download the release package or pull the latest git commits.")
-            self._primary_action_kind = "open_release"
-            self._primary_btn.setText("Open Release Page")
-            self._set_primary_style("primary")
-            self._primary_btn.show()
+            self.showPrimary("open_release", "Open Release Page")
         else:
-            self._set_progress_state("success")
-            self._progress.setRange(0, 100)
+            self.setProgressState("success")
             self._progress.setValue(100)
-            self._phase.setText(
-                f"Assembly Stdio {info.app_version} · antlr-impl {info.interpreter_version}"
-            )
-            self._primary_action_kind = "recheck"
-            self._primary_btn.setText("Check Again")
-            self._set_primary_style("primary")
-            self._primary_btn.show()
+            self._phase.setText(f"Assembly Stdio {info.app_version} · antlr-impl {info.interpreter_version}")
+            self.showPrimary("recheck", "Check Again")
 
-    def _start_install(self) -> None:
+    def startInstall(self):
         if self._check_result is None or self._app_info is None:
             return
         if self._worker is not None and self._worker.isRunning():
             return
-
         self._cancel_event = threading.Event()
         self._status.setText("Installing update...")
         self._phase.setText("Preparing download...")
-        self._set_progress_state("active")
+        self.setProgressState("active")
         self._progress.setRange(0, 0)
-        self._set_busy(True)
+        self.setBusy(True)
 
-        worker = _InstallWorker(
-            self._check_result,
-            self._app_info,
-            _writable_data_dir(),
-            self._cancel_event,
-            self,
-        )
-        worker.log_line.connect(self._append_log)
-        worker.progress_update.connect(self._on_progress)
-        worker.finished_install.connect(self._on_install_finished)
-        worker.cancelled.connect(self._on_cancelled)
-        worker.failed.connect(self._on_failed)
-        worker.finished.connect(worker.deleteLater)
-        self._worker = worker
-        worker.start()
+        worker = _InstallWorker(self._check_result, self._app_info, _writable_data_dir(), self._cancel_event, self)
+        worker.finished_install.connect(self.onInstallFinished)
+        self.startWorker(worker)
 
-    def _on_install_finished(self, result: InstallResult) -> None:
+    def onInstallFinished(self, result: InstallResult):
         self._worker = None
         self._install_result = result
-        self._set_busy(False)
+        self.setBusy(False)
 
         if result.updated_jar_path:
             Settings.silentSet("updater/interpreter", result.updated_jar_path)
@@ -399,95 +347,79 @@ class UpdateDialog(QDialog):
         self._progress.setValue(100)
 
         if result.kind == "manual":
-            self._set_progress_state("active")
+            self.setProgressState("active")
             self._phase.setText("Manual installation step required (see log).")
             if result.manual_artifact_path:
-                self._primary_action_kind = "open_artifact"
-                label = "Open Installer" if result.manual_artifact_path.endswith(".pkg") else "Open Package Folder"
-                self._primary_btn.setText(label)
-                self._set_primary_style("primary")
-                self._primary_btn.show()
+                pkg = result.manual_artifact_path.endswith(".pkg")
+                self.showPrimary("open_artifact", "Open Installer" if pkg else "Open Package Folder")
             return
 
-        self._set_progress_state("success")
+        self.setProgressState("success")
         if result.needs_restart:
             self._phase.setText("Save any open files, then click below to finish restarting.")
-            self._primary_action_kind = "restart"
-            self._primary_btn.setText("Restart && Apply" if result.apply_command else "Restart Now")
-            self._set_primary_style("success")
-            self._primary_btn.show()
-            self._primary_btn.setDefault(True)
-            self._primary_btn.setFocus()
+            self.showPrimary("restart", "Restart && Apply" if result.apply_command else "Restart Now",
+                             variant="success", focus=True)
         else:
             self._phase.setText("Update completed.")
-            self._primary_action_kind = "recheck"
-            self._primary_btn.setText("Check Again")
-            self._set_primary_style("primary")
-            self._primary_btn.show()
+            self.showPrimary("recheck", "Check Again")
 
-    def _on_cancelled(self) -> None:
+    def onCancelled(self):
         self._worker = None
-        self._set_busy(False)
-        self._set_progress_state("active")
+        self.setBusy(False)
+        self.setProgressState("active")
         self._progress.setRange(0, 100)
         self._progress.setValue(0)
         self._status.setText("Update cancelled.")
         self._phase.setText("No changes were applied.")
-        self._append_log("Operation cancelled by user.")
-        self._primary_action_kind = "recheck"
-        self._primary_btn.setText("Check Again")
-        self._set_primary_style("primary")
-        self._primary_btn.show()
+        self.appendLog("Operation cancelled by user.")
+        self.showPrimary("recheck", "Check Again")
 
-    def _on_failed(self, error_message: str) -> None:
+    def onFailed(self, error: str):
         self._worker = None
-        self._set_busy(False)
-        self._set_progress_state("error")
+        self.setBusy(False)
+        self.setProgressState("error")
         self._progress.setRange(0, 100)
         self._progress.setValue(100)
         self._status.setText("Update failed.")
-        self._phase.setText(error_message)
-        self._append_log(f"ERROR: {error_message}")
-        self._primary_action_kind = "recheck"
-        self._primary_btn.setText("Retry")
-        self._set_primary_style("primary")
-        self._primary_btn.show()
+        self._phase.setText(error)
+        self.appendLog(f"ERROR: {error}")
+        self.showPrimary("recheck", "Retry")
 
-    def _cancel_operation(self) -> None:
+    def cancelOperation(self):
         self._cancel_event.set()
-        self._cancel_btn.setEnabled(False)
+        self._cancel.setEnabled(False)
         self._phase.setText("Cancelling...")
 
-    def _on_primary_clicked(self) -> None:
-        if self._primary_action_kind == "install":
-            self._start_install()
-        elif self._primary_action_kind == "recheck":
-            self._start_check()
-        elif self._primary_action_kind == "open_release" and self._check_result is not None:
+    def onPrimaryClicked(self):
+        if self._primary_action == "install":
+            self.startInstall()
+        elif self._primary_action == "recheck":
+            self.startCheck()
+        elif self._primary_action == "open_release" and self._check_result is not None:
             QDesktopServices.openUrl(QUrl(self._check_result.app_release_url))
-        elif self._primary_action_kind == "open_artifact" and self._install_result is not None:
+        elif self._primary_action == "open_artifact" and self._install_result is not None:
             path = self._install_result.manual_artifact_path
             if path:
                 target = path if path.endswith(".pkg") else os.path.dirname(path)
                 QDesktopServices.openUrl(QUrl.fromLocalFile(target))
-        elif self._primary_action_kind == "restart" and self._install_result is not None:
-            self._perform_restart()
+        elif self._primary_action == "restart" and self._install_result is not None:
+            self.performRestart()
 
-    def _perform_restart(self) -> None:
+    def performRestart(self):
         if self._install_result is None:
             return
         Settings.sync()
         try:
             launched = launch_restart_action(self._install_result)
         except Exception as exc:
-            self._append_log(f"ERROR launching updater/restart: {exc}")
+            self.appendLog(f"ERROR launching updater/restart: {exc}")
             self._status.setText("Could not launch restart helper.")
             self._phase.setText(str(exc))
             return
         if not launched:
-            self._append_log("Restart was cancelled or did not start (e.g. UAC prompt declined).")
+            self.appendLog("Restart was cancelled or did not start (e.g. UAC prompt declined).")
             return
-        self._append_log("Closing Assembly Stdio to complete update...")
+        self.appendLog("Closing Assembly Stdio to complete update...")
         self.accept()
         parent = self.parentWidget()
         if isinstance(parent, QDialog):
@@ -498,24 +430,31 @@ class UpdateDialog(QDialog):
             app.closeAllWindows()
             app.quit()
 
-    def _copy_log(self) -> None:
+    def copyLog(self):
         clipboard = QApplication.clipboard()
         if clipboard is not None:
             clipboard.setText(self._log.toPlainText())
             create_toast(self.parentWidget() or self, "Update log copied to clipboard.", "success")
 
-    def closeEvent(self, event) -> None:
+    def done(self, result: int):
+        # Escape, Close and the close button all end here: a running download is cancelled, not abandoned.
         if self._worker is not None and self._worker.isRunning():
-            self._cancel_operation()
-            event.ignore()
+            self.cancelOperation()
             return
-        super().closeEvent(event)
+        super().done(result)
 
 
-def openUpdateDialog(parent, on_interpreter_updated=None) -> None:
-    """Open the modal Update dialog."""
-    dialog = UpdateDialog(parent)
-    if callable(on_interpreter_updated):
-        dialog.interpreter_updated.connect(on_interpreter_updated)
-    dialog.exec_()
-    dialog.deleteLater()
+@EventRegister.register(ClosingEvent, "Main")
+@EventRegister.register(ClosingEvent, "Updater", EventRegister.HIGH)
+class UpdateDialog(UpdateDialogLogic):
+    """Frameless modal dialog that checks for updates and installs them, with a progress bar and a log."""
+    def __init__(self, parent):
+        super().__init__(parent)
+        self._copy_log.clicked.connect(self.copyLog)
+        self._cancel.clicked.connect(self.cancelOperation)
+        self._primary.clicked.connect(self.onPrimaryClicked)
+        self._close.clicked.connect(self.close)
+        self.startCheck()
+
+    def onClosingEvent(self, event):
+        self.close()
